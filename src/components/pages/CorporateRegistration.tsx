@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
+import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
 import { toast } from 'sonner@2.0.3';
 import { submitCorporateRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, Download, Building2, Loader2, ShieldCheck } from 'lucide-react';
@@ -76,6 +77,7 @@ export function CorporateRegistration() {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showReview, setShowReview] = useState(false);
 
   const handleChange = (field: string, value: string) => {
     setFormData({ ...formData, [field]: value });
@@ -180,6 +182,11 @@ export function CorporateRegistration() {
       return;
     }
 
+    // Show the member a summary to double-check before anything is sent.
+    setShowReview(true);
+  };
+
+  const submitConfirmed = async () => {
     setIsSubmitting(true);
     try {
       await submitCorporateRegistration({
@@ -200,8 +207,22 @@ export function CorporateRegistration() {
       toast.error(error instanceof Error ? error.message : 'Error submitting registration. Please try again.');
     } finally {
       setIsSubmitting(false);
+      setShowReview(false);
     }
   };
+
+  const reviewSections: ReviewSection[] = [
+    { title: 'Group Details', rows: [...toReviewRows(formData), { label: 'Church group', value: isChurchGroup ? 'Yes' : 'No' }] },
+    ...signatories.map((s, i) => ({
+      title: `Signatory ${i + 1}`,
+      rows: toReviewRows(s as unknown as Record<string, unknown>),
+    })),
+    { title: 'Uploaded Documents', rows: fileRows(uploadedFiles as unknown as Record<string, File | File[] | undefined>) },
+    { title: 'Consent', rows: [
+      { label: 'Data consent', value: agreeDeclaration ? 'Yes' : 'No' },
+      { label: 'Communications consent', value: agreeCommunications ? 'Yes' : 'No' },
+    ] },
+  ];
 
   return (
     <div className="min-h-screen bg-[#FAF9F5] font-sans py-12 md:py-20">
@@ -665,7 +686,14 @@ export function CorporateRegistration() {
                   )}
                 </Button>
               </div>
-            </form>
+              <ReviewDialog
+            open={showReview}
+            sections={reviewSections}
+            isSubmitting={isSubmitting}
+            onConfirm={submitConfirmed}
+            onCancel={() => setShowReview(false)}
+          />
+        </form>
       </div>
     </div>
   );

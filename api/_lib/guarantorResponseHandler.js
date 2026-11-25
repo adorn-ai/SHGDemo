@@ -227,13 +227,13 @@ async function notifyOfGuarantorResponse({ row, gmailUser, gmailAppPassword }) {
     <p>This response has been logged. Guarantor confirmations do not automatically change the application's status - please review and decide next steps as usual.</p>
   `;
 
-  const send = async (to, subject) => {
+  const send = async (to, subject, html = bodyHtml) => {
     try {
       await transporter.sendMail({
         from: `St Gabriel Catholic Church SHG Website <${gmailUser}>`,
         to,
         subject,
-        html: bodyHtml,
+        html,
       });
     } catch (error) {
       console.error(`Failed to send guarantor response notification to ${to}:`, error);
@@ -242,20 +242,46 @@ async function notifyOfGuarantorResponse({ row, gmailUser, gmailAppPassword }) {
 
   await send(ADMIN_EMAIL, `Guarantor ${decisionLabel === 'ACCEPTED' ? 'Accepted' : 'Declined'}: ${loanSummary.loaneeName || 'Loan Application'}`);
 
-  // Look up the loanee's email from loan_registration - not stored
-  // redundantly on guarantor_response, so a small join here rather than
-  // adding another denormalized column just for this one notification.
-  try {
-    const supabaseAdmin = getSupabaseAdmin();
-    const { data: loan } = await supabaseAdmin
-      .from('loan_registration')
-      .select('email_address')
-      .eq('id', row.loan_registration_id)
-      .maybeSingle();
-    if (loan?.email_address) {
-      await send(loan.email_address, `Update on Your Loan Application: A Guarantor Has Responded`);
+  // Resolve the loanee's email: prefer the snapshot taken at submission,
+  // fall back to a lookup on loan_registration.
+  let loaneeEmail = loanSummary.loaneeEmail || '';
+  if (!loaneeEmail) {
+    try {
+      const supabaseAdmin = getSupabaseAdmin();
+      const { data: loan, error } = await supabaseAdmin
+        .from('loan_registration')
+        .select('email_address')
+        .eq('id', row.loan_registration_id)
+        .maybeSingle();
+      if (error) console.error('Loanee email lookup error:', error);
+      loaneeEmail = loan?.email_address || '';
+    } catch (error) {
+      console.error('Failed to look up loanee email for guarantor response notification:', error);
     }
-  } catch (error) {
-    console.error('Failed to look up loanee email for guarantor response notification:', error);
+  }
+
+  if (!loaneeEmail) {
+    console.error(`No loanee email found for loan_registration ${row.loan_registration_id}; skipping loanee notification.`);
+    return;
+  }
+
+  if (row.status === 'rejected') {
+    const rejectionHtml = `
+      <h2>A Guarantor Has Rejected Your Loan Details</h2>
+      <p>Dear ${escapeHtml(loanSummary.loaneeName || 'Member')},</p>
+      <p style="background:#F3F0E8; border-left:4px solid #B00117; padding:10px 14px;">
+        <strong style="color:#B00117;">${escapeHtml(row.guarantor_name)} has rejected the loan details</strong>
+        ${row.amount_offered ? ` (guarantee of KES ${Number(row.amount_offered).toLocaleString()})` : ''}.
+      </p>
+      <p><strong>Reason given:</strong> ${escapeHtml(row.rejection_reason || 'No reason provided')}</p>
+      <p>
+        <strong>Product(s):</strong> ${escapeHtml(Array.isArray(loanSummary.products) ? loanSummary.products.join(', ') : '')}<br>
+        ${loanSummary.amountRequested ? `<strong>Amount Requested:</strong> KES ${Number(loanSummary.amountRequested).toLocaleString()}<br>` : ''}
+      </p>
+      <p>Please speak with your guarantor or the SHG office to resolve this, or consider nominating another guarantor.</p>
+    `;
+    await send(loaneeEmail, `Guarantor Rejection: Your Loan Application`, rejectionHtml);
+  } else {
+    await send(loaneeEmail, `Update on Your Loan Application: A Guarantor Has Responded`);
   }
 }

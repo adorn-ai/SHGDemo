@@ -14,7 +14,9 @@ import elizabethThiaka from '../../assets/board/elizabeth_thiaka.jpeg';
 import sulemanChege from '../../assets/board/suleman_chege.jpeg';
 import naomiMungai from '../../assets/board/naomi_mungai.jpeg';
 import maryNjoroge from '../../assets/board/mary_njoroge.jpeg';
-import danielMwendwa from '../../assets/board/daniel_mwendwa.jpeg'
+import danielMwendwa from '../../assets/board/daniel_mwendwa.jpeg';
+import salomeNjeri from '../../assets/board/salome_njeri.jpg';
+import eliudMumo from '../../assets/board/eliud_mumo.jpg';
 
 interface Leader {
   name: string;
@@ -25,15 +27,12 @@ interface Leader {
 
 const HERO_IMAGE = { src: heroPhoto, position: 'center' };
 
-// PLACEHOLDER - Fr Mumo's photo, full profile, and exact title are pending
-// confirmation. Listed first (before the Chairman) as the Patron, per
-// request. image is deliberately left blank so ImageWithFallback renders
-// its built-in placeholder until a real photo is supplied.
+// Patron - listed first, ahead of the Chairman.
 const PATRON: Leader = {
-  name: 'Fr Mumo',
+  name: 'Fr Eliud Mumo',
   role: 'Patron',
-  image: '',
-  bio: 'Full profile to be added.',
+  image: eliudMumo,
+  bio: "A priest of the Archdiocese of Nairobi and Priest-in-Charge of Queen of Apostles Parish, Fr Eliud became the group's Patron on his appointment to the parish in August 2026. He holds a Master's degree in Finance and a Diploma in Administration from the Kenya Institute of Management, and is a Certified Public Accountant (CPA). He brings over 10 years of experience in audit and has headed key church institutions, including St. Mary's School Nairobi. He is a director of Caritas Microfinance Bankassurance, a subsidiary of Caritas Microfinance Bank, and chairs the Board of the Rescue Dada Centre, a charitable arm of the Church dedicated to rehabilitating street girls.",
 };
 
 const LEADERS: Leader[] = [
@@ -80,15 +79,12 @@ const LEADERS: Leader[] = [
   },
 ];
 
-// PLACEHOLDER - Faith Esaabu's and Daniel's photos, full profiles, and
-// exact position titles are pending confirmation. Positions below are
-// explicitly marked TBC rather than guessed.
 const STAFF: Leader[] = [
   {
-    name: 'Faith Esaabu',
+    name: 'Salome Njeri',
     role: 'Accountant',
-    image: '',
-    bio: 'Full profile to be added.',
+    image: salomeNjeri,
+    bio: 'Salome is a seasoned accountant with over 5 years of experience in the SACCO and microfinance industry. She is dedicated to accountability, innovation and growth. She supports the group by ensuring that appropriate internal controls are in place to safeguard member savings, grow the group and offer efficient services.',
   },
   {
     name: 'Daniel Mwendwa',
@@ -346,7 +342,7 @@ export function About() {
         </div>
       </section>
 
-      {/* Management Committee - Fr Mumo (Patron) now leads the list, ahead
+      {/* Management Committee - Fr Eliud Mumo (Patron) now leads the list, ahead
           of the Chairman. With the Patron added, the group is exactly 8
           people, which divides evenly into 4 columns x 2 rows - so the
           desktop layout goes back to a plain 4-column grid instead of the
@@ -389,8 +385,7 @@ export function About() {
         </div>
       </section>
 
-      {/* Our Staff - Faith Esaabu and Daniel, placeholder entries pending
-          confirmed photos, profiles and exact position titles. Kept as its
+      {/* Our Staff - Salome Njeri and Daniel Mwendwa. Kept as its
           own section (not folded into Management Committee) since staff are
           a distinct group from the elected/appointed committee above. Just
           two people, so a simple 2-column grid rather than a carousel. */}

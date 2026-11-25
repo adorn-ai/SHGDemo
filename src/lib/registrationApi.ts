@@ -23,7 +23,8 @@ async function notifyAdminOfRegistration(applicantName: string, registrationType
 // so the admin email gives staff everything needed to review, not just a
 // name and a total.
 async function notifyLoanApplicationSubmitted(payload: {
-  loanRegistrationId: string | number;
+  serialNo: string;
+  revisionOf?: string;
   loanee: { name: string; nationalId: string; phone: string; email: string };
   loan: {
     products: string[];
@@ -397,6 +398,8 @@ interface LoanApplicationInput {
   memberId: string;
   formData: Record<string, string>;
   loanProducts: string[];
+  /** Serial of the earlier application this one revises, if any. */
+  revisionOf?: string;
   guarantors: Guarantor[];
   // Conditional supporting documents per the Terms and Conditions on the
   // official Loan Application and Agreement Form: a bank statement is
@@ -410,7 +413,38 @@ interface LoanApplicationInput {
   };
 }
 
-export async function submitLoanApplication({ memberId, formData, loanProducts, guarantors, files = {} }: LoanApplicationInput) {
+async function postLoanSerial<T>(payload: Record<string, unknown>): Promise<T> {
+  const res = await fetch('/api/loan-serial', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || 'Request failed. Please try again.');
+  return json as T;
+}
+
+export interface LoanRevisionData {
+  serial: string;
+  formData: Record<string, string>;
+  loanProducts: string[];
+  guarantors: Guarantor[];
+}
+
+/** Fetches a previous application for revision. Serial and National ID must match. */
+export function lookupLoanForRevision(serial: string, nationalId: string) {
+  return postLoanSerial<LoanRevisionData>({ action: 'lookup', serial, nationalId });
+}
+
+export async function submitLoanApplication({ memberId, formData, loanProducts, guarantors, files = {}, revisionOf }: LoanApplicationInput) {
+  // Serial is issued first, before any upload or insert, so every saved
+  // application has one. A revision also gets its revision number and the
+  // chain of earlier serials.
+  const { serial, revision, serials } = await postLoanSerial<{ serial: string; revision: number; serials: string[] }>({
+    action: 'next',
+    revisionOf,
+    nationalId: formData.nationalId,
+  });
   const orderedFiles = [files.bankStatement, files.feeStructure].filter((f): f is File => Boolean(f));
   const uploadedPaths = orderedFiles.length
     ? await uploadDocuments('Loan Applications', formData.fullName, formData.nationalId, orderedFiles)
@@ -420,10 +454,17 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
   const bankStatementPath = files.bankStatement ? uploadedPaths[i++] : null;
   const feeStructurePath = files.feeStructure ? uploadedPaths[i++] : null;
 
-  const { data, error } = await supabase
+  // No .select() after the insert: anon can INSERT into loan_registration
+  // but not read it back (by design - loan data stays private). The
+  // serial identifies the row from here on.
+  const { error } = await supabase
     .from('loan_registration')
     .insert({
       member_id: memberId,
+      form_serial: serial,
+      form_revision: revision,
+      form_serials: serials,
+      form_updated_at: new Date().toISOString(),
       full_name: formData.fullName,
       national_id: formData.nationalId,
       marital_status: formData.maritalStatus,
@@ -485,9 +526,7 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
         relationship: formData.witnessRelationship,
         signatureName: formData.witnessSignatureName,
       },
-    })
-    .select('id')
-    .single();
+    });
 
   if (error) {
     if (bankStatementPath || feeStructurePath) {
@@ -497,7 +536,8 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
   }
 
   await notifyLoanApplicationSubmitted({
-    loanRegistrationId: data.id,
+    serialNo: serial,
+    revisionOf: revisionOf || undefined,
     loanee: {
       name: formData.fullName,
       nationalId: formData.nationalId,
@@ -517,7 +557,7 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
     guarantors: guarantors.map((g) => ({ name: g.name, email: g.email, idNumber: g.idNumber, amountOffered: g.amountOffered })),
   });
 
-  return data;
+  return { serial };
 }
 
 // -----------------------------------------------------------------------
@@ -526,6 +566,13 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
 //   alter table loan_registration
 //     add column bank_statement_path text,
 //     add column fee_structure_path text;
+//
+// Loan serial numbers / revisions use form_serial, form_revision,
+// form_serials and form_updated_at (already added). Recommended so two
+// simultaneous submissions can never share a serial:
+//
+//   create unique index loan_registration_form_serial_key
+//     on loan_registration (form_serial);
 //
 // Same reasoning as the consent-field migrations above - the existing
 // anon INSERT-only policy already covers new columns on the same table,

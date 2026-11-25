@@ -14,6 +14,7 @@ import { handleChatRequest } from './api/_lib/chatHandler.js';
 import { handleContactRequest } from './api/_lib/contactHandler.js';
 import { sendRegistrationNotification } from './api/_lib/notifyHandler.js';
 import { sendLoanApplicationNotification } from './api/_lib/loanNotifyHandler.js';
+import { handleLoanSerial } from './api/_lib/loanSerialHandler.js';
 import { getGuarantorResponseDetails, submitGuarantorResponse } from './api/_lib/guarantorResponseHandler.js';
 
 // Dev-only middleware that calls the SAME handleChatRequest() used by
@@ -235,6 +236,40 @@ function notifyLoanDevProxy(env: Record<string, string>): Plugin {
   };
 }
 
+// Dev-only middleware mirroring api/loan-serial.js (serial issuing and
+// revision lookup). Supabase only, no Gmail credentials needed.
+function loanSerialDevProxy(): Plugin {
+  return {
+    name: 'loan-serial-dev-proxy',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/loan-serial', async (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          return;
+        }
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+        });
+        req.on('end', async () => {
+          try {
+            const result = await handleLoanSerial(JSON.parse(body || '{}'));
+            res.setHeader('Content-Type', 'application/json');
+            res.statusCode = 200;
+            res.end(JSON.stringify(result));
+          } catch (error: any) {
+            console.error('[loan-serial-dev-proxy] error:', error);
+            res.statusCode = error?.status || 500;
+            res.end(JSON.stringify({ error: error?.message || 'Request failed' }));
+          }
+        });
+      });
+    },
+  };
+}
+
 // Dev-only middleware mirroring api/guarantor-response-details.js. Read-only
 // (fetches the snapshot a guarantor sees before deciding), so unlike the
 // other proxies it needs no Gmail credentials - only Supabase, via
@@ -355,6 +390,7 @@ export default defineConfig(({ mode }) => {
       contactDevProxy(env),
       notifyRegistrationDevProxy(env),
       notifyLoanDevProxy(env),
+      loanSerialDevProxy(),
       guarantorResponseDetailsDevProxy(),
       guarantorResponseSubmitDevProxy(env),
     ],

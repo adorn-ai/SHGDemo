@@ -37,6 +37,28 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+async function resolveLoanRegistrationId(serialNo, nationalId) {
+  if (!serialNo) return null;
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .from('loan_registration')
+      .select('id, national_id')
+      .eq('form_serial', serialNo)
+      .maybeSingle();
+    if (error) throw error;
+    // Only trust the serial if it belongs to the loanee named in this request.
+    const norm = (v) => String(v || '').replace(/[\s-]/g, '').toUpperCase();
+    if (!data || norm(data.national_id) !== norm(nationalId)) {
+      console.error(`No loan_registration row matching serial ${serialNo} for this loanee; guarantor links will be skipped.`);
+      return null;
+    }
+    return data.id;
+  } catch (error) {
+    console.error('Failed to resolve loan_registration id from serial:', error);
+    return null;
+  }
+}
+
 /**
  * Creates (or refreshes, if one already exists for this loan+guarantor -
  * e.g. a retried notification) the guarantor_response row backing this
@@ -80,7 +102,7 @@ async function createGuarantorResponseRow({ loanRegistrationId, guarantor, loanS
 
 /**
  * @param {{
- *   loanRegistrationId: string | number;
+ *   serialNo: string;
  *   loanee: { name: string; nationalId?: string; phone?: string; email?: string };
  *   loan: { products: string[]; amountRequested: number | string; amountInWords?: string; termMonths?: number | string; purpose?: string };
  *   guarantors: Array<{ name: string; email?: string; idNumber?: string; amountOffered?: string }>;
@@ -89,7 +111,13 @@ async function createGuarantorResponseRow({ loanRegistrationId, guarantor, loanS
  * @returns {Promise<{ ok: true; sentTo: string[] }>}
  */
 export async function sendLoanApplicationNotification(body, { gmailUser, gmailAppPassword }) {
-  const { loanRegistrationId, loanee, loan, guarantors } = body || {};
+  const { loanee, loan, guarantors, serialNo, revisionOf } = body || {};
+  // The browser can't read loan_registration back after inserting (anon
+  // has INSERT only), so the row id is resolved here from the serial.
+  const loanRegistrationId = await resolveLoanRegistrationId(serialNo, loanee?.nationalId);
+  const serialLine = serialNo
+    ? `<p><strong>Application Serial No:</strong> ${escapeHtml(serialNo)}${revisionOf ? ` (revision of ${escapeHtml(revisionOf)})` : ''}</p>`
+    : '';
 
   if (!loanee || !loanee.name || !String(loanee.name).trim()) {
     const err = new Error('Loanee name is required');
@@ -125,7 +153,8 @@ export async function sendLoanApplicationNotification(body, { gmailUser, gmailAp
     ADMIN_EMAIL,
     `New Loan Application - ${loanee.name}`,
     `
-      <h2>New Loan Application</h2>
+      <h2>${revisionOf ? 'Revised Loan Application' : 'New Loan Application'}</h2>
+      ${serialLine}
 
       <h3>Loanee Details</h3>
       <p>
@@ -167,6 +196,8 @@ export async function sendLoanApplicationNotification(body, { gmailUser, gmailAp
       'Your Loan Application Has Been Received',
       `
         <h2>Loan Application Received</h2>
+        ${serialLine}
+        ${serialNo ? '<p>Please keep this serial number. You will need it if you want to submit a revised application.</p>' : ''}
         <p>Dear ${escapeHtml(loanee.name)},</p>
         <p>Your application has been received by St Gabriel Catholic Church SHG and will be reviewed as soon as possible. Here's a summary of what you submitted:</p>
         <p>
@@ -186,6 +217,7 @@ export async function sendLoanApplicationNotification(body, { gmailUser, gmailAp
   // working link, since there'd be nothing valid to verify them against.
   const loanSummary = {
     loaneeName: loanee.name,
+    loaneeEmail: loanee.email || '',
     products: loan?.products || [],
     amountRequested: loan?.amountRequested,
     amountInWords: loan?.amountInWords,

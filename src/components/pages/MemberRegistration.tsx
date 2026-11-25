@@ -6,6 +6,7 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Textarea } from '../ui/textarea';
 import { Checkbox } from '../ui/checkbox';
+import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
 import { toast } from 'sonner@2.0.3';
 import { submitMemberRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, User, Download, Plus, Trash2, Loader2 } from 'lucide-react';
@@ -123,6 +124,7 @@ export function MemberRegistration() {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showReview, setShowReview] = useState(false);
 
   const handleChange = (field: string, value: string) => {
     setFormData({ ...formData, [field]: value });
@@ -220,6 +222,11 @@ export function MemberRegistration() {
       return;
     }
 
+    // Show the member a summary to double-check before anything is sent.
+    setShowReview(true);
+  };
+
+  const submitConfirmed = async () => {
     setIsSubmitting(true);
     try {
       await submitMemberRegistration({ formData, files: uploadedFiles });
@@ -234,8 +241,15 @@ export function MemberRegistration() {
       toast.error(error instanceof Error ? error.message : 'Error submitting registration. Please try again.');
     } finally {
       setIsSubmitting(false);
+      setShowReview(false);
     }
   };
+
+  const reviewSections: ReviewSection[] = [
+    { title: 'Applicant Details', rows: toReviewRows(formData, FIELD_LABELS) },
+    { title: 'Uploaded Documents', rows: fileRows(uploadedFiles, FIELD_LABELS) },
+    { title: 'Declaration', rows: [{ label: 'Declaration agreed', value: agreeDeclaration ? 'Yes' : 'No' }] },
+  ];
 
   return (
     <div className="min-h-screen bg-[#FAF9F5] font-sans py-12 md:py-20">
@@ -692,6 +706,13 @@ export function MemberRegistration() {
               )}
             </Button>
           </div>
+          <ReviewDialog
+            open={showReview}
+            sections={reviewSections}
+            isSubmitting={isSubmitting}
+            onConfirm={submitConfirmed}
+            onCancel={() => setShowReview(false)}
+          />
         </form>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { Checkbox } from '../ui/checkbox';
+import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
 import { toast } from 'sonner@2.0.3';
 import { submitMinorRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, User, Download, Baby, Loader2, ShieldCheck } from 'lucide-react';
@@ -116,6 +117,7 @@ export function MinorRegistration() {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showReview, setShowReview] = useState(false);
 
   const handleFileUpload = (
     field: 'minorPhoto' | 'guardianPhoto' | 'guardianIdCopy' | 'birthCertificate',
@@ -185,6 +187,11 @@ export function MinorRegistration() {
       return;
     }
 
+    // Show the member a summary to double-check before anything is sent.
+    setShowReview(true);
+  };
+
+  const submitConfirmed = async () => {
     setIsSubmitting(true);
     try {
       await submitMinorRegistration({
@@ -203,6 +210,7 @@ export function MinorRegistration() {
       toast.error(error instanceof Error ? error.message : 'Error submitting registration. Please try again.');
     } finally {
       setIsSubmitting(false);
+      setShowReview(false);
     }
   };
 
@@ -212,6 +220,15 @@ export function MinorRegistration() {
       setErrors({ ...errors, [field]: '' });
     }
   };
+
+  const reviewSections: ReviewSection[] = [
+    { title: 'Application Details', rows: toReviewRows(formData) },
+    { title: 'Uploaded Documents', rows: fileRows(uploadedFiles) },
+    { title: 'Consent', rows: [
+      { label: 'Data consent', value: agreeDeclaration ? 'Yes' : 'No' },
+      { label: 'Communications consent', value: agreeCommunications ? 'Yes' : 'No' },
+    ] },
+  ];
 
   return (
     <div className="min-h-screen bg-[#FAF9F5] font-sans py-12 md:py-20">
@@ -594,7 +611,14 @@ export function MinorRegistration() {
                   )}
                 </Button>
               </div>
-            </form>
+              <ReviewDialog
+            open={showReview}
+            sections={reviewSections}
+            isSubmitting={isSubmitting}
+            onConfirm={submitConfirmed}
+            onCancel={() => setShowReview(false)}
+          />
+        </form>
       </div>
     </div>
   );

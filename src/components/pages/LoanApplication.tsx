@@ -4,8 +4,9 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
+import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
 import { toast } from 'sonner@2.0.3';
-import { verifyMemberByNationalId, submitLoanApplication } from '../../lib/registrationApi';
+import { verifyMemberByNationalId, submitLoanApplication, lookupLoanForRevision } from '../../lib/registrationApi';
 import { AlertCircle, CheckCircle, Users, Download, Plus, Trash2, Loader2, IdCard, FileText, ShieldCheck, Info, Upload } from 'lucide-react';
 
 const LOAN_PRODUCTS = ['Development Loan', 'Business Loan', 'AgriBusiness Loan', 'Education Loan', 'Emergency Loan', 'Church Loan'];
@@ -157,7 +158,7 @@ export function LoanApplication() {
   });
 
   const [loanProducts, setLoanProducts] = useState<string[]>([]);
-  const [guarantors, setGuarantors] = useState<Guarantor[]>([{ ...EMPTY_GUARANTOR }, { ...EMPTY_GUARANTOR }]);
+  const [guarantors, setGuarantors] = useState<Guarantor[]>([{ ...EMPTY_GUARANTOR }]);
 
   // Supporting documents - only required conditionally, per the Terms and
   // Conditions on the official form: a bank statement for loans of KES
@@ -170,6 +171,50 @@ export function LoanApplication() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+
+  // Revision of an earlier application: the member enters that
+  // application's serial number and the form is pre-filled from it.
+  const [isRevision, setIsRevision] = useState(false);
+  const [revisionSerialInput, setRevisionSerialInput] = useState('');
+  const [revisionOf, setRevisionOf] = useState('');
+  const [isLookingUp, setIsLookingUp] = useState(false);
+
+  const loadRevision = async () => {
+    const serial = revisionSerialInput.trim().toUpperCase();
+    if (!/^SHG\/(0[1-9]|1[0-2])\/\d{4}\/\d{3,}$/.test(serial)) {
+      toast.error('Enter the serial number in the format SHG/MM/YYYY/NNN');
+      return;
+    }
+    setIsLookingUp(true);
+    try {
+      const previous = await lookupLoanForRevision(serial, memberData?.national_id || nationalIdInput);
+      // Signatures are cleared: a revised application has to be re-signed.
+      setFormData((prev) => ({
+        ...prev,
+        ...previous.formData,
+        fullName: prev.fullName || previous.formData.fullName,
+        nationalId: prev.nationalId || previous.formData.nationalId,
+        applicantSignatureName: '',
+        witnessSignatureName: '',
+        termsAccepted: false,
+        pledgeFutureSavings: false,
+      }));
+      setLoanProducts(previous.loanProducts);
+      setGuarantors(
+        previous.guarantors.length > 0
+          ? previous.guarantors.map((g) => ({ ...EMPTY_GUARANTOR, ...g, signatureName: '' }))
+          : [{ ...EMPTY_GUARANTOR }]
+      );
+      setErrors({});
+      setRevisionOf(previous.serial);
+      toast.success(`Loaded application ${previous.serial}. Update whatever needs to change, then re-sign and submit.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not load that application.');
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
 
   const needsBankStatement = Number(formData.amountRequested) >= 1000000;
   const needsFeeStructure = loanProducts.includes('Education Loan');
@@ -364,6 +409,11 @@ export function LoanApplication() {
       return;
     }
 
+    // Show the member a summary to double-check before anything is sent.
+    setShowReview(true);
+  };
+
+  const submitConfirmed = async () => {
     setIsSubmitting(true);
     try {
       await submitLoanApplication({
@@ -372,6 +422,7 @@ export function LoanApplication() {
         loanProducts,
         guarantors,
         files: uploadedFiles,
+        revisionOf: revisionOf || undefined,
       });
 
       toast.success('Loan application submitted successfully! You and your guarantors will receive a confirmation email.');
@@ -384,6 +435,7 @@ export function LoanApplication() {
       toast.error(error instanceof Error ? error.message : 'Error submitting your application. Please try again.');
     } finally {
       setIsSubmitting(false);
+      setShowReview(false);
     }
   };
 
@@ -573,6 +625,15 @@ export function LoanApplication() {
     );
   });
 
+  const reviewSections: ReviewSection[] = [
+    { title: 'Loan Details', rows: [...(revisionOf ? [{ label: 'Revision of application', value: revisionOf }] : []), { label: 'Loan product(s)', value: loanProducts.join(', ') }, ...toReviewRows(formData)] },
+    ...guarantors.map((g, i) => ({
+      title: `Guarantor ${i + 1}`,
+      rows: toReviewRows(g as unknown as Record<string, unknown>),
+    })),
+    { title: 'Uploaded Documents', rows: fileRows(uploadedFiles) },
+  ];
+
   return (
     <div className="min-h-screen bg-[#FAF9F5] font-sans py-10 md:py-14">
       <div className="max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -592,6 +653,54 @@ export function LoanApplication() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-14">
+          <div className="border-t-2 border-[#16210E] pt-8">
+            <SectionHeading eyebrow="Optional" title="Revised Application?" />
+            <div className="flex items-start space-x-3">
+              <Checkbox
+                id="isRevision"
+                checked={isRevision}
+                onCheckedChange={(checked) => {
+                  setIsRevision(checked === true);
+                  if (checked !== true) {
+                    setRevisionOf('');
+                    setRevisionSerialInput('');
+                  }
+                }}
+              />
+              <Label htmlFor="isRevision" className="leading-relaxed cursor-pointer">
+                This is a revision of a loan application I submitted earlier
+              </Label>
+            </div>
+            {isRevision && (
+              <div className="mt-5 max-w-xl">
+                <Label htmlFor="revisionSerial">Previous Application Serial Number</Label>
+                <div className="flex gap-3 mt-1">
+                  <Input
+                    id="revisionSerial"
+                    value={revisionSerialInput}
+                    onChange={(e) => setRevisionSerialInput(e.target.value)}
+                    placeholder="SHG/MM/YYYY/NNN"
+                  />
+                  <Button
+                    type="button"
+                    onClick={loadRevision}
+                    disabled={!revisionSerialInput.trim() || isLookingUp}
+                    className="bg-[#16210E] hover:bg-[#237A17] rounded-none"
+                  >
+                    {isLookingUp ? <Loader2 className="animate-spin" size={16} /> : 'Load Details'}
+                  </Button>
+                </div>
+                <p className="text-base text-gray-500 mt-2">
+                  The serial number is in the confirmation email you received for that application. Its details
+                  will fill in below and you can change anything you need to.
+                </p>
+                {revisionOf && (
+                  <p className="text-base text-[#237A17] mt-2">&#10003; Pre-filled from application {revisionOf}</p>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="border-t-2 border-[#16210E] pt-8">
             <SectionHeading eyebrow="Step 1" title="Applicant Information" />
             <div className="space-y-5">
@@ -1358,6 +1467,13 @@ export function LoanApplication() {
               )}
             </Button>
           </div>
+          <ReviewDialog
+            open={showReview}
+            sections={reviewSections}
+            isSubmitting={isSubmitting}
+            onConfirm={submitConfirmed}
+            onCancel={() => setShowReview(false)}
+          />
         </form>
       </div>
     </div>
