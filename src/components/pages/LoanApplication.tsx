@@ -5,6 +5,8 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
 import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
+import { FormUploadPanel } from '../FormUploadPanel';
+import { nonEmptyFields, type FormExtractionResult } from '../../lib/formUpload';
 import { toast } from 'sonner@2.0.3';
 import { verifyMemberByNationalId, submitLoanApplication, lookupLoanForRevision } from '../../lib/registrationApi';
 import { AlertCircle, CheckCircle, Users, Download, Plus, Trash2, Loader2, IdCard, FileText, ShieldCheck, Info, Upload } from 'lucide-react';
@@ -172,6 +174,31 @@ export function LoanApplication() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [uploadedFormPath, setUploadedFormPath] = useState('');
+
+  // Pre-fill from an uploaded paper form (FormUploadPanel). The verified
+  // member's name and ID are kept as they are - an uploaded form never
+  // overrides them - and only non-empty values are applied.
+  const applyUploadedForm = (result: FormExtractionResult) => {
+    const { fullName: _ignoredName, nationalId: paperId, ...filled } = nonEmptyFields(result.fields);
+    if (paperId && paperId !== formData.nationalId) {
+      toast.warning(
+        `The ID number on the uploaded form (${paperId}) does not match your verified National ID. We have kept your verified details - please check the form is yours.`
+      );
+    }
+    setFormData((prev) => ({ ...prev, ...filled }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(filled).forEach((k) => delete next[k]);
+      return next;
+    });
+    if (result.lists.loanProducts?.length) setLoanProducts(result.lists.loanProducts);
+    if (result.lists.guarantors?.length) {
+      setGuarantors(result.lists.guarantors.slice(0, 5).map((g) => ({ ...EMPTY_GUARANTOR, ...g })));
+    }
+    setUploadedFormPath(result.uploadedFormPath);
+  };
+
 
   // Revision of an earlier application: the member enters that
   // application's serial number and the form is pre-filled from it.
@@ -422,6 +449,7 @@ export function LoanApplication() {
         loanProducts,
         guarantors,
         files: uploadedFiles,
+        uploadedFormPath: uploadedFormPath || undefined,
         revisionOf: revisionOf || undefined,
       });
 
@@ -653,6 +681,13 @@ export function LoanApplication() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-14">
+          <FormUploadPanel
+            formType="loan"
+            formName="Loan Application Form"
+            onExtracted={applyUploadedForm}
+            extraNote="The paper form does not ask for guarantors' email addresses, so please add each guarantor's email below - they need it to confirm their guarantorship."
+          />
+
           <div className="border-t-2 border-[#16210E] pt-8">
             <SectionHeading eyebrow="Optional" title="Revised Application?" />
             <div className="flex items-start space-x-3">

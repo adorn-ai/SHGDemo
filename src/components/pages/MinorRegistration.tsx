@@ -6,6 +6,8 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { Checkbox } from '../ui/checkbox';
 import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
+import { FormUploadPanel } from '../FormUploadPanel';
+import { nonEmptyFields, type FormExtractionResult } from '../../lib/formUpload';
 import { toast } from 'sonner@2.0.3';
 import { submitMinorRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, User, Download, Baby, Loader2, ShieldCheck } from 'lucide-react';
@@ -118,6 +120,21 @@ export function MinorRegistration() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [uploadedFormPath, setUploadedFormPath] = useState('');
+
+  // Pre-fill from an uploaded paper form (FormUploadPanel). Only non-empty
+  // values are applied, so nothing the member already typed is blanked.
+  const applyUploadedForm = (result: FormExtractionResult) => {
+    const filled = nonEmptyFields(result.fields);
+    setFormData((prev) => ({ ...prev, ...filled }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(filled).forEach((k) => delete next[k]);
+      return next;
+    });
+    setUploadedFormPath(result.uploadedFormPath);
+  };
+
 
   const handleFileUpload = (
     field: 'minorPhoto' | 'guardianPhoto' | 'guardianIdCopy' | 'birthCertificate',
@@ -198,6 +215,7 @@ export function MinorRegistration() {
         formData,
         consent: { dataConsent: agreeDeclaration, communicationsConsent: agreeCommunications },
         files: uploadedFiles,
+        uploadedFormPath: uploadedFormPath || undefined,
       });
 
       toast.success('Minor account application submitted! It is now pending guardian verification and approval.');
@@ -262,6 +280,12 @@ export function MinorRegistration() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-14">
+          <FormUploadPanel
+            formType="minor"
+            formName="Minor Savings Account Application Form"
+            onExtracted={applyUploadedForm}
+          />
+
               <Notice>
                 Documents you'll need: copy of guardian's National ID/Passport, copy of Birth Certificate /
                 Notification of Birth / Baptism Card of the minor, and passport-size photographs of the minor and

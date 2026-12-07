@@ -5,6 +5,8 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
 import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
+import { FormUploadPanel } from '../FormUploadPanel';
+import { nonEmptyFields, type FormExtractionResult } from '../../lib/formUpload';
 import { toast } from 'sonner@2.0.3';
 import { submitCorporateRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, Download, Building2, Loader2, ShieldCheck } from 'lucide-react';
@@ -78,6 +80,28 @@ export function CorporateRegistration() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [uploadedFormPath, setUploadedFormPath] = useState('');
+
+  // Pre-fill from an uploaded paper form (FormUploadPanel). Only non-empty
+  // values are applied, so nothing the member already typed is blanked.
+  const applyUploadedForm = (result: FormExtractionResult) => {
+    const filled = nonEmptyFields(result.fields);
+    setFormData((prev) => ({ ...prev, ...filled }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(filled).forEach((k) => delete next[k]);
+      return next;
+    });
+    const rows = result.lists.signatories || [];
+    setSignatories((prev) =>
+      prev.map((s) => {
+        const row = rows.find((r) => r.role === s.role);
+        return row ? { ...s, name: row.name || s.name, contact: row.contact || s.contact } : s;
+      })
+    );
+    setUploadedFormPath(result.uploadedFormPath);
+  };
+
 
   const handleChange = (field: string, value: string) => {
     setFormData({ ...formData, [field]: value });
@@ -195,6 +219,7 @@ export function CorporateRegistration() {
         signatories,
         consent: { dataConsent: agreeDeclaration, communicationsConsent: agreeCommunications },
         files: uploadedFiles,
+        uploadedFormPath: uploadedFormPath || undefined,
       });
 
       toast.success('Corporate membership application submitted! It is now pending review and approval.');
@@ -261,6 +286,12 @@ export function CorporateRegistration() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-14">
+          <FormUploadPanel
+            formType="corporate"
+            formName="Corporate Membership Application Form"
+            onExtracted={applyUploadedForm}
+          />
+
               <Notice>
                 Documents you'll need: list of all group members, copy of National ID/Passport of all signatories,
                 passport-size photograph of all signatories, copy of Registration Certificate (where applicable),

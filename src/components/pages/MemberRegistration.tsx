@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from '../ui/textarea';
 import { Checkbox } from '../ui/checkbox';
 import { ReviewDialog, toReviewRows, fileRows, type ReviewSection } from '../ReviewDialog';
+import { FormUploadPanel } from '../FormUploadPanel';
+import { nonEmptyFields, type FormExtractionResult } from '../../lib/formUpload';
 import { toast } from 'sonner@2.0.3';
 import { submitMemberRegistration } from '../../lib/registrationApi';
 import { Upload, FileText, User, Download, Plus, Trash2, Loader2 } from 'lucide-react';
@@ -125,6 +127,21 @@ export function MemberRegistration() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [uploadedFormPath, setUploadedFormPath] = useState('');
+
+  // Pre-fill from an uploaded paper form (FormUploadPanel). Only non-empty
+  // values are applied, so nothing the member already typed is blanked.
+  const applyUploadedForm = (result: FormExtractionResult) => {
+    const filled = nonEmptyFields(result.fields);
+    setFormData((prev) => ({ ...prev, ...filled }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(filled).forEach((k) => delete next[k]);
+      return next;
+    });
+    setUploadedFormPath(result.uploadedFormPath);
+  };
+
 
   const handleChange = (field: string, value: string) => {
     setFormData({ ...formData, [field]: value });
@@ -229,7 +246,7 @@ export function MemberRegistration() {
   const submitConfirmed = async () => {
     setIsSubmitting(true);
     try {
-      await submitMemberRegistration({ formData, files: uploadedFiles });
+      await submitMemberRegistration({ formData, files: uploadedFiles, uploadedFormPath: uploadedFormPath || undefined });
 
       toast.success('Registration submitted successfully! Your application is under review.');
 
@@ -276,6 +293,12 @@ export function MemberRegistration() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-14">
+          <FormUploadPanel
+            formType="adult"
+            formName="Individual Membership Application Form"
+            onExtracted={applyUploadedForm}
+          />
+
           <Notice>
             Documents you'll need: copy of National ID/Passport, copy of KRA PIN certificate, and a
             passport-size photograph.

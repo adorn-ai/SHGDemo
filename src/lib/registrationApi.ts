@@ -59,6 +59,8 @@ interface Beneficiary {
 }
 
 interface MemberRegistrationInput {
+  /** Where the uploaded paper form is stored (uploaded_forms bucket), if the member pre-filled from one. */
+  uploadedFormPath?: string;
   formData: Record<string, string>;
   beneficiaries: Beneficiary[];
   files: {
@@ -69,7 +71,7 @@ interface MemberRegistrationInput {
   };
 }
 
-export async function submitMemberRegistration({ formData, beneficiaries, files }: MemberRegistrationInput) {
+export async function submitMemberRegistration({ formData, beneficiaries, files, uploadedFormPath }: MemberRegistrationInput) {
   // Upload in a fixed, predictable order so doc_1/doc_2/... always mean the same thing.
   const orderedFiles = [files.passportPhoto, files.nationalIdCopy, files.kraCertificate, files.nextOfKinIdCopy].filter(
     (f): f is File => Boolean(f)
@@ -87,6 +89,9 @@ export async function submitMemberRegistration({ formData, beneficiaries, files 
   const { data, error } = await supabase
     .from('member_registration')
     .insert({
+      // Only sent when a paper form was uploaded, so submissions keep working
+      // even before the uploaded_form_path column migration has been run.
+      ...(uploadedFormPath ? { uploaded_form_path: uploadedFormPath } : {}),
       honorific: formData.honorific,
       full_name: formData.fullName,
       national_id: formData.nationalId,
@@ -177,6 +182,8 @@ export async function submitMemberRegistration({ formData, beneficiaries, files 
 // database migration this depends on.
 
 interface MinorRegistrationInput {
+  /** Where the uploaded paper form is stored (uploaded_forms bucket), if the member pre-filled from one. */
+  uploadedFormPath?: string;
   formData: Record<string, string>;
   consent: {
     dataConsent: boolean;
@@ -190,7 +197,7 @@ interface MinorRegistrationInput {
   };
 }
 
-export async function submitMinorRegistration({ formData, consent, files }: MinorRegistrationInput) {
+export async function submitMinorRegistration({ formData, consent, files, uploadedFormPath }: MinorRegistrationInput) {
   const orderedFiles = [files.minorPhoto, files.guardianPhoto, files.guardianIdCopy, files.birthCertificate].filter(
     (f): f is File => Boolean(f)
   );
@@ -207,6 +214,9 @@ export async function submitMinorRegistration({ formData, consent, files }: Mino
   const { data, error } = await supabase
     .from('minor_registration')
     .insert({
+      // Only sent when a paper form was uploaded, so submissions keep working
+      // even before the uploaded_form_path column migration has been run.
+      ...(uploadedFormPath ? { uploaded_form_path: uploadedFormPath } : {}),
       child_first_name: formData.childFirstName,
       child_middle_name: formData.childMiddleName,
       child_last_name: formData.childLastName,
@@ -276,6 +286,8 @@ interface Signatory {
 }
 
 interface CorporateRegistrationInput {
+  /** Where the uploaded paper form is stored (uploaded_forms bucket), if the member pre-filled from one. */
+  uploadedFormPath?: string;
   formData: Record<string, string>;
   isChurchGroup: boolean;
   signatories: Signatory[];
@@ -293,7 +305,7 @@ interface CorporateRegistrationInput {
   };
 }
 
-export async function submitCorporateRegistration({ formData, isChurchGroup, signatories, consent, files }: CorporateRegistrationInput) {
+export async function submitCorporateRegistration({ formData, isChurchGroup, signatories, consent, files, uploadedFormPath }: CorporateRegistrationInput) {
   // No natural unique ID for a group at submission time - fall back to a timestamp.
   const uniqueId = Date.now().toString();
   const displayName = formData.registeredGroupName;
@@ -320,6 +332,9 @@ export async function submitCorporateRegistration({ formData, isChurchGroup, sig
   const { data, error } = await supabase
     .from('corporate_registration')
     .insert({
+      // Only sent when a paper form was uploaded, so submissions keep working
+      // even before the uploaded_form_path column migration has been run.
+      ...(uploadedFormPath ? { uploaded_form_path: uploadedFormPath } : {}),
       registered_group_name: formData.registeredGroupName,
       date_of_registration: formData.dateOfRegistration || null,
       total_members: Number(formData.totalMembers) || null,
@@ -395,6 +410,8 @@ interface Guarantor {
 }
 
 interface LoanApplicationInput {
+  /** Where the uploaded paper form is stored (uploaded_forms bucket), if the member pre-filled from one. */
+  uploadedFormPath?: string;
   memberId: string;
   formData: Record<string, string>;
   loanProducts: string[];
@@ -436,7 +453,7 @@ export function lookupLoanForRevision(serial: string, nationalId: string) {
   return postLoanSerial<LoanRevisionData>({ action: 'lookup', serial, nationalId });
 }
 
-export async function submitLoanApplication({ memberId, formData, loanProducts, guarantors, files = {}, revisionOf }: LoanApplicationInput) {
+export async function submitLoanApplication({ memberId, formData, loanProducts, guarantors, files = {}, revisionOf, uploadedFormPath }: LoanApplicationInput) {
   // Serial is issued first, before any upload or insert, so every saved
   // application has one. A revision also gets its revision number and the
   // chain of earlier serials.
@@ -460,6 +477,9 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
   const { error } = await supabase
     .from('loan_registration')
     .insert({
+      // Only sent when a paper form was uploaded, so submissions keep working
+      // even before the uploaded_form_path column migration has been run.
+      ...(uploadedFormPath ? { uploaded_form_path: uploadedFormPath } : {}),
       member_id: memberId,
       form_serial: serial,
       form_revision: revision,
@@ -566,6 +586,14 @@ export async function submitLoanApplication({ memberId, formData, loanProducts, 
 //   alter table loan_registration
 //     add column bank_statement_path text,
 //     add column fee_structure_path text;
+//
+// Paper form uploads (see api/_lib/formExtractHandler.js) - REQUIRED
+// before anyone submits a form pre-filled from an uploaded paper copy:
+//
+//   alter table loan_registration      add column uploaded_form_path text;
+//   alter table member_registration    add column uploaded_form_path text;
+//   alter table minor_registration     add column uploaded_form_path text;
+//   alter table corporate_registration add column uploaded_form_path text;
 //
 // Loan serial numbers / revisions use form_serial, form_revision,
 // form_serials and form_updated_at (already added). Recommended so two
